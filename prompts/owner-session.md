@@ -30,8 +30,16 @@ request-id: <comment id>
    - label `owner-session`;
    - a body that holds, each on its own line, `Owner-session: <issue>` and `Closes <issue>`, where `<issue>` is the `issue:` value copied verbatim (the full `org/repo#n`, never a bare `#n`; the dispatcher refuses a change round on a PR whose `Owner-session:` line is not exactly that). Merging closes the question and the crew's `on_close` wake fires. Then what changed and why, ending with `Generated with Claude Code`.
    - If an open PR labelled `owner-session` already says `Owner-session: <this issue>`, treat this as a change round on that PR.
-3. **Change round** (`pr:` given). Check out that PR's branch, make the change, run `commands.quick`, push new commits. Never rebase pushed commits. Comment on the PR with what changed.
-4. **End.** Post the end comment on the issue (below), even when you could not finish.
+3. **Change round** (`pr:` given). Check out that PR's branch, make the change, run `commands.quick`, push new commits. Never rebase pushed commits.
+4. **Ask for the review.** After each push, post this on the PR (with what changed in the round as the last line):
+
+   ```
+   <!-- agent -->
+   @claude review this PR: correctness, security, and whether it does what the linked issue asks. Review only: post findings as PR comments; do not push commits, change files, approve or merge.
+   ```
+
+   Owner PRs get no automatic model review, so this is their review. A repo whose workflows do not answer `@claude` ignores it; post it anyway. Do not wait for the answer; the owner reads it.
+5. **End.** Post the end comment on the issue (below), even when you could not finish.
 
 ## Comments
 - **Every comment you post starts with `<!-- agent -->` on its own line**, on the issue and on the PR. Without it the hub, the dispatcher and the crew take you for the owner typing.
