@@ -21,11 +21,11 @@ To get the researcher's help on a question only the open internet answers, open 
 A `queue:` wake or owner tag does only what it names (`needs-work`: clear a blocker or add an evergreen change, comment `Change: <id>`, close once one is takeable); outcome `answered`.
 
 ## 1. Rescue
-Take the oldest `needs-rescue` issue whose change you can lock (`run-lock.sh acquire lead-<session> <id>`; busy: next; release at end). One per run (about 45 minutes).
+Take the oldest `needs-rescue` issue whose change you can lock (`run-lock.sh acquire lead-<session> <id>`; busy: next; release at end). One per run.
 - Read the issue, change docs, last 5 progress entries and CI logs; reproduce.
-- **`Rescue:`** fix via `evaluate-escalate`. **`Decision:`** decide with evidence in the change's `design.md`; owner matters go on (`common.md`).
+- **`Rescue:`** fix via `evaluate-escalate`. **`Decision:`** decide with evidence in the change's `design.md` (rule slices, never runs); owner matters go on (`common.md`).
 - **PASS:** tick the task, add a `rescue` progress entry (cause, fix, verification), close the issue, finish the PR if complete.
-- **FAIL** (both attempts): comment `rescue-attempt` and add `needs-owner` now.
+- **FAIL** (both attempts): comment `rescue-attempt` and add `needs-owner`.
 
 ## 2. Code
 Take open `for-lead` issues, then review diffs merged in the window (`merge-review` covers security) for duplication, reinvented wheels (cite a source), readability or layering drift, and over-specific code. Findings cite evidence, landing as:
