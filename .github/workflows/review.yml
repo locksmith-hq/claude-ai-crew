@@ -378,7 +378,7 @@ jobs:
       # A PASS (new, or still applying) covers every earlier finding: resolve the reviewer's open threads, or the
       # ruleset's thread rule keeps a passed PR blocked with no one owning it. Central mode resolves them here with
       # the crew App token. Otherwise the resolve-threads job does: the workflow token got "Resource not accessible
-      # by integration" from resolveReviewThread under this job's contents: read (locksmith#741), and this job runs
+      # by integration" from resolveReviewThread under this job's contents: read, and this job runs
       # the model on the PR's content, so it does not get a write token.
       - id: threads
         if: success() && env.SKIP != '1'
