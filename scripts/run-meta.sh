@@ -99,8 +99,8 @@ EOT
     exit 0
     ;;
   block)
-    # Refuse the run log while the run should go on: the log is the run's last step (run-log skill).
-    bash "$0" gate || exit 3
+    # Never gated: the dispatcher ends a worker's lease only on a log with this block (observed 2026-11-29: a
+    # gated block left every worker leased 2 h after 5-10 min of work).
     # One fenced block, never nested: agent fields (2-space indented YAML) come on stdin.
     echo '```yaml'
     bash "$0" report
