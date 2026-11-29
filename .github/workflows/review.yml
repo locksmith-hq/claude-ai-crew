@@ -266,7 +266,8 @@ jobs:
           fi
           # Renovate dependency PRs get no model review: they still pass the owned-paths and completeness checks above.
           [ "$AUTHOR" = "renovate[bot]" ] && { st success "renovate PR: no model review"; echo done=1 >>"$GITHUB_OUTPUT"; exit 0; }
-          # 4 an earlier PASS still applies if the PR's own diff is unchanged. Event mode trusts the review bots' logins.
+          # 4 an earlier PASS still applies if the PR's own diff is unchanged. Event mode trusts only the review action's bot
+          # (never github-actions[bot]: any workflow in the repo, one added by a PR included, posts as it).
           # Central mode posts with the crew App, which agents share, so there a PASS line counts only with its proof: the
           # artifact merge-review-pass-<repo>-<n>-<sha> that a model PASS uploads, from a successful workflow_dispatch run
           # of this same workflow on main, for this PR.
@@ -282,7 +283,7 @@ jobs:
             done
           else
             v=$(gh api "repos/$R/issues/$N/comments?per_page=100" --paginate \
-              -q '.[]|select(.user.type=="Bot" and ((.user.login|startswith("claude")) or .user.login=="github-actions[bot]"))|.body|split("\n")[]|rtrimstr("\r")|select(startswith("merge-review "))' | tail -1)
+              -q '.[]|select(.user.type=="Bot" and (.user.login|startswith("claude")))|.body|split("\n")[]|rtrimstr("\r")|select(startswith("merge-review "))' | tail -1)
           fi
           vsha=$(sed -nE 's/^merge-review ([0-9a-f]{7,40}): PASS.*/\1/p' <<<"$v")
           if [ -n "$vsha" ] && { git cat-file -e "$vsha^{commit}" 2>/dev/null || git fetch -q origin "$vsha" 2>/dev/null; } &&
