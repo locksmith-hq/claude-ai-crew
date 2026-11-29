@@ -81,6 +81,8 @@ jobs:
       startsWith(github.event.comment.body, 'approved')) || inputs.repo != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      threads: ${{ steps.threads.outputs.go }}
     # Job-level so bot comments on the PR (issue_comment events) cannot cancel a running review.
     concurrency:
       group: crew-review-${{ inputs.repo || github.repository }}-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
@@ -374,11 +376,41 @@ jobs:
           [ -f .crew/harness/scripts/review-record.sh ] || { echo "::error::no harness checkout: nothing recorded"; exit 1; }
           bash .crew/harness/scripts/review-record.sh ERROR || true
       # A PASS (new, or still applying) covers every earlier finding: resolve the reviewer's open threads, or the
-      # ruleset's thread rule keeps a passed PR blocked with no one owning it.
-      - if: success() && env.SKIP != '1'
+      # ruleset's thread rule keeps a passed PR blocked with no one owning it. Central mode resolves them here with
+      # the crew App token. Otherwise the resolve-threads job does: the workflow token got "Resource not accessible
+      # by integration" from resolveReviewThread under this job's contents: read, and this job runs
+      # the model on the PR's content, so it does not get a write token.
+      - id: threads
+        if: success() && env.SKIP != '1'
         env:
           GH_TOKEN: ${{ inputs.repo != '' && steps.crewtok.outputs.token || github.token }}
         run: |
+          [ -n "$CENTRAL" ] || { echo go=1 >>"$GITHUB_OUTPUT"; exit 0; }
+          # shellcheck disable=SC2016 # $owner etc. are GraphQL variables, not shell
+          gh api graphql --paginate -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F n="$N" -f query='
+            query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$n){
+              reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}
+                nodes{id isResolved comments(first:1){nodes{author{login}}}}}}}}' \
+            -q '.data.repository.pullRequest.reviewThreads.nodes[]|select((.isResolved|not) and .comments.nodes[0].author.login=="claude")|.id' |
+          while read -r t; do
+            gh api graphql -f id="$t" -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' >/dev/null
+          done
+
+  # Resolves the reviewer's open threads after a PASS (see the `threads` step). It holds the only write token of this
+  # workflow, so it has no checkout, no model and no input from the PR beyond its number.
+  resolve-threads:
+    needs: review
+    if: needs.review.outputs.threads == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      N: ${{ github.event.pull_request.number || github.event.issue.number }}
+    steps:
+      - run: |
           # shellcheck disable=SC2016 # $owner etc. are GraphQL variables, not shell
           gh api graphql --paginate -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F n="$N" -f query='
             query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$n){
