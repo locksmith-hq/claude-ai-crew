@@ -128,6 +128,8 @@ jobs:
           TOK: ${{ steps.crewtok.outputs.token }}
         run: |
           [ -n "$TOK" ] || { echo "::error::central review needs the crew App: vars.CREW_APP_ID and secrets.CREW_APP_KEY"; exit 1; }
+          # Dispatch inputs are free text: only a PR number of a repo in this org (crew.json repos.code is checked below).
+          [[ "$N" =~ ^[0-9]+$ ]] && [[ "$R" =~ ^${GITHUB_REPOSITORY_OWNER}/[A-Za-z0-9._-]+$ ]] || { echo "::error::bad repo or pr input"; exit 1; }
           pr=$(GH_TOKEN=$TOK gh api "repos/$R/pulls/$N")
           if jq -e --arg r "$R" '.state == "open" and .head.repo.full_name == $r and .auto_merge != null' <<<"$pr" >/dev/null; then
             jq -r '"SHA=\(.head.sha)\nHEAD_REF=\(.head.ref)\nAUTHOR=\(.user.login)\nBASE=\(.base.ref)"' <<<"$pr" >>"$GITHUB_ENV"
@@ -166,6 +168,9 @@ jobs:
           } >>"$GITHUB_OUTPUT"
           # An owner review or `approved` comment re-runs this job; any other review or comment event is ignored.
           if [ -z "$CENTRAL" ] && [ "${{ github.event_name }}" != pull_request ] && [ "$REVIEWER" != "$owner" ]; then echo SKIP=1 >>"$GITHUB_ENV"; fi
+          if [ -n "$CENTRAL" ] && ! jq -e --arg r "$R" '.repos.code // [] | index($r)' "$cfg" >/dev/null; then
+            echo "::error::$R is not in crew.json repos.code"; exit 1
+          fi
           # One review per PR: with review.central on, the plan repo's crew-review.yml reviews it and this caller stands down.
           if [ -z "$CENTRAL" ] && [ "$(jq -r '.review.central // false' "$cfg")" = true ]; then
             echo "::notice::review.central is on: the plan repo's crew-review reviews this PR"; echo SKIP=1 >>"$GITHUB_ENV"
@@ -262,15 +267,19 @@ jobs:
           # Renovate dependency PRs get no model review: they still pass the owned-paths and completeness checks above.
           [ "$AUTHOR" = "renovate[bot]" ] && { st success "renovate PR: no model review"; echo done=1 >>"$GITHUB_OUTPUT"; exit 0; }
           # 4 an earlier PASS still applies if the PR's own diff is unchanged. Event mode trusts the review bots' logins.
-          # Central mode posts with the crew App, which agents share, so there a PASS counts only when the run it names
-          # (<!-- run: id -->) is a successful run of this same workflow, in this repo, for this PR.
+          # Central mode posts with the crew App, which agents share, so there a PASS line counts only with its proof: the
+          # artifact merge-review-pass-<repo>-<n>-<sha> that a model PASS uploads, from a successful workflow_dispatch run
+          # of this same workflow on main, for this PR.
           if [ -n "$CENTRAL" ]; then
             wf=${WF_REF#*/*/}; wf=${wf%@*}; v=""
-            while IFS=$'\t' read -r line run; do
-              GH_TOKEN=$RUN_TOK gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" 2>/dev/null |
-                jq -e --arg p "$wf" --arg t "review $R#$N" '.conclusion == "success" and .path == $p and .display_title == $t' >/dev/null && v=$line
-            done < <(gh api "repos/$R/issues/$N/comments?per_page=100" --paginate \
-              -q '.[]|.body // ""|select(startswith("merge-review "))|[(split("\n")[0]|rtrimstr("\r")), ((capture("<!-- run: (?<r>[0-9]+) -->").r) // empty)]|@tsv')
+            for c in $(gh api "repos/$R/issues/$N/comments?per_page=100" --paginate \
+                -q '.[]|.body // ""|split("\n")[0]|rtrimstr("\r")|capture("^merge-review (?<s>[0-9a-f]{40}): PASS").s' | tac | awk '!x[$0]++'); do
+              run=$(GH_TOKEN=$RUN_TOK gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=merge-review-pass-${R//\//-}-$N-$c" \
+                -q '.artifacts[0].workflow_run.id // empty' 2>/dev/null)
+              [ -n "$run" ] && GH_TOKEN=$RUN_TOK gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" 2>/dev/null |
+                jq -e --arg p "$wf" --arg t "review $R#$N" '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == $p and .display_title == $t' >/dev/null &&
+                { v="merge-review $c: PASS"; break; }
+            done
           else
             v=$(gh api "repos/$R/issues/$N/comments?per_page=100" --paginate \
               -q '.[]|select(.user.type=="Bot" and ((.user.login|startswith("claude")) or .user.login=="github-actions[bot]"))|.body|split("\n")[]|rtrimstr("\r")|select(startswith("merge-review "))' | tail -1)
@@ -327,46 +336,42 @@ jobs:
           echo "::notice title=review usage::model=$MODEL $u"
           echo "review usage: model=$MODEL $u" >>"$GITHUB_STEP_SUMMARY"
       - if: env.SKIP != '1' && steps.pre.outputs.done != '1' && steps.review.outcome != 'skipped' && !cancelled()
+        id: verdict
         env:
           OUT: ${{ steps.review.outputs.structured_output }}
           GH_TOKEN: ${{ inputs.repo != '' && steps.crewtok.outputs.token || github.token }}
           OWNER: ${{ steps.cfg.outputs.owner }}
           PLAN_REPO: ${{ inputs.plan_repo }}
         run: |
-          st() { gh api "repos/$R/statuses/$SHA" -f context=merge-ready -f state="$1" -f description="$2" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null; }
           # The verdict is the review's structured output (a schema-checked JSON field), never parsed from comment text
           # (observed 2026-11: the reviewer's `<!-- agent -->` first line hid every PASS, and PRs sat for days).
-          # Every run ends in one recorded outcome: PASS, FAIL (the author fixes it) or ERROR (no verdict; the dispatcher's
-          # sweep retries it). The third FAIL or ERROR since the owner's last comment goes to the owner (needs-owner).
+          # Every run ends in one recorded outcome (scripts/review-record.sh): PASS, FAIL (the author fixes it) or ERROR
+          # (no verdict; the dispatcher's sweep retries it); the third non-PASS goes to the owner.
           res=$(jq -r '.verdict // empty' <<<"$OUT" 2>/dev/null)
           [ "$res" = PASS ] || [ "$res" = FAIL ] || res=ERROR
-          run=""; [ -z "$CENTRAL" ] || run=$'\n'"<!-- run: $GITHUB_RUN_ID -->"
-          {
-            printf 'merge-review %s: %s\n<!-- agent -->%s\n\n' "$SHA" "$res" "$run"
-            if [ "$res" = ERROR ]; then echo "The review ended without a verdict (run $GITHUB_RUN_ID); it is retried."
-            else jq -r '.summary // ""' <<<"$OUT"; jq -r '(.findings // [])[]|"- `\(.path)\(if .line then ":\(.line)" else "" end)`: \(.body)"' <<<"$OUT"; fi
-          } >"$RUNNER_TEMP/verdict.md"
-          gh api "repos/$R/issues/$N/comments" -F body=@"$RUNNER_TEMP/verdict.md" >/dev/null
-          # Labels are informational; the wake workflow wakes the PR's author when this run ends.
-          case $res in PASS) label=review-passed ;; FAIL) label=review-failed ;; *) label=review-error ;; esac
-          gh api "repos/$R/issues/$N/labels" -f "labels[]=$label" >/dev/null
-          [ "$res" = PASS ] && { st success "Claude review PASS"; exit 0; }
-          k=$(gh api "repos/$R/issues/$N/comments?per_page=100" --paginate | jq -s 'add // []' | bash .crew/harness/scripts/review-strikes.sh "$OWNER")
-          if [ "$k" -ge 3 ]; then
-            gh api "repos/$R/issues/$N/labels" -f "labels[]=needs-owner" >/dev/null
-            t="Merge review failed $k times: $R#$N"
-            if [ -z "$(gh api "repos/$PLAN_REPO/issues?labels=needs-owner&state=open&per_page=100" -q ".[]|select(.title|endswith(\": $R#$N\"))|.number" 2>/dev/null)" ]; then
-              printf '@%s\n<!-- agent -->\n<!-- raised-by: review -->\n\n%s#%s ended its merge review without a PASS %s times since your last comment there (latest: %s).\n\nAction: read the review comments on the PR, then fix it, close it, or comment on the PR to start a new count.\n' \
-                "$OWNER" "$R" "$N" "$k" "$res" >"$RUNNER_TEMP/owner.md"
-              gh api "repos/$PLAN_REPO/issues" -f title="$t" -f "labels[]=needs-owner" -F body=@"$RUNNER_TEMP/owner.md" >/dev/null ||
-                echo "::warning::could not open the needs-owner issue in $PLAN_REPO"
-            fi
-            st failure "review did not pass $k times: needs the owner"; exit 1
-          fi
-          if [ "$res" = FAIL ]; then st failure "Claude review FAIL ($k of 3): fix the findings and push"
-          else st error "review ended without a verdict ($k of 3): retried"; fi
-          exit 1
+          jq -r '.summary // "", ((.findings // [])[]|"- `\(.path)\(if .line then ":\(.line)" else "" end)`: \(.body)")' <<<"$OUT" >"$RUNNER_TEMP/sum.md" 2>/dev/null || :
+          echo "recorded=1" >>"$GITHUB_OUTPUT"
+          # Central mode: a model PASS leaves an artifact named for the PR and head; step 4 reuses a PASS only on that proof.
+          [ "$res" = PASS ] && [ -n "$CENTRAL" ] && echo "proof=merge-review-pass-${R//\//-}-$N-$SHA" >>"$GITHUB_OUTPUT"
+          bash .crew/harness/scripts/review-record.sh "$res" "$RUNNER_TEMP/sum.md"
+      - if: steps.verdict.outputs.proof != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.verdict.outputs.proof }}
+          path: ${{ runner.temp }}/sum.md
+          retention-days: 90
+      # A run that dies before its verdict (checkout, config, the action itself) still records an ERROR and counts a
+      # strike, so retries end; a gate that set merge-ready itself (unchecked tasks, owner approval) is left alone.
+      - if: failure() && env.SKIP != '1' && steps.verdict.outputs.recorded != '1' && env.SHA != ''
+        env:
+          GH_TOKEN: ${{ inputs.repo != '' && steps.crewtok.outputs.token || github.token }}
+          OWNER: ${{ steps.cfg.outputs.owner }}
+          PLAN_REPO: ${{ inputs.plan_repo }}
+        run: |
+          s=$(gh api "repos/$R/commits/$SHA/statuses?per_page=100" -q '[.[]|select(.context=="merge-ready")][0].state // ""')
+          [ "$s" = failure ] && exit 0
+          [ -f .crew/harness/scripts/review-record.sh ] || { echo "::error::no harness checkout: nothing recorded"; exit 1; }
+          bash .crew/harness/scripts/review-record.sh ERROR || true
       # A PASS (new, or still applying) covers every earlier finding: resolve the reviewer's open threads, or the
       # ruleset's thread rule keeps a passed PR blocked with no one owning it.
       - if: success() && env.SKIP != '1'
