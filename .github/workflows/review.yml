@@ -224,7 +224,7 @@ jobs:
           [ "$AUTHOR" = "renovate[bot]" ] && { st success "renovate PR: no model review"; echo done=1 >>"$GITHUB_OUTPUT"; exit 0; }
           # 4 an earlier PASS still applies if the PR's own diff is unchanged
           v=$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments?per_page=100" --paginate \
-            -q '.[]|select(.user.type=="Bot" and (.user.login|startswith("claude")))|.body|split("\n")[0]|select(startswith("merge-review "))' | tail -1)
+            -q '.[]|select(.user.type=="Bot" and (.user.login|startswith("claude")))|.body|split("\n")[]|rtrimstr("\r")|select(startswith("merge-review "))' | tail -1)
           vsha=$(sed -nE 's/^merge-review ([0-9a-f]{7,40}): PASS.*/\1/p' <<<"$v")
           if [ -n "$vsha" ] && { git cat-file -e "$vsha^{commit}" 2>/dev/null || git fetch -q origin "$vsha" 2>/dev/null; } &&
              [ "$(pid "$vsha")" = "$(pid HEAD)" ]; then
@@ -272,12 +272,12 @@ jobs:
           u=$(jq -r '[.[]|select(.type == "result")][-1]|"turns=\(.num_turns // "?") in=\(.usage.input_tokens // 0) cache_read=\(.usage.cache_read_input_tokens // 0) cache_write=\(.usage.cache_creation_input_tokens // 0) out=\(.usage.output_tokens // 0) cost_usd=\(.total_cost_usd // "?")"' "$EXEC")
           echo "::notice title=review usage::model=$MODEL $u"
           echo "review usage: model=$MODEL $u" >>"$GITHUB_STEP_SUMMARY"
-      - if: env.SKIP != '1' && steps.pre.outputs.done != '1' && !cancelled()
+      - if: env.SKIP != '1' && steps.pre.outputs.done != '1' && steps.review.outcome != 'skipped' && !cancelled()
         run: |
           st() { gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=merge-ready -f state="$1" -f description="$2" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null; }
           v=$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments?per_page=100" --paginate \
-            -q '.[]|select(.user.type=="Bot" and (.user.login|startswith("claude")))|.body|split("\n")[0]|select(startswith("merge-review "))' | tail -1)
+            -q '.[]|select(.user.type=="Bot" and (.user.login|startswith("claude")))|.body|split("\n")[]|rtrimstr("\r")|select(startswith("merge-review "))' | tail -1)
           vsha=$(sed -nE 's/^merge-review ([0-9a-f]{7,40}): (PASS|FAIL).*/\1/p' <<<"$v")
           res=$(sed -nE 's/^merge-review ([0-9a-f]{7,40}): (PASS|FAIL).*/\2/p' <<<"$v")
           if [ -z "$vsha" ] || [[ "$SHA" != "$vsha"* ]]; then st error "no review verdict for $SHA"; exit 1; fi
