@@ -50,7 +50,8 @@ git -C "$W/plan" checkout -q main; rm -f "$W/meta.env"
 # gate: a worker run with time left and takeable work may not end; no work, no time, a non-worker, or 3 refusals may
 E bash "$S/run-meta.sh" start worker >/dev/null
 E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate 2>/dev/null && no "gate holds a worker with time and work" || ok "gate holds a worker with time and work"
-blk=$(printf '  evaluator: n/a\n' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" block 2>&1); [ $? = 3 ] && ! grep -q '```yaml' <<<"$blk" && ok "block refused while the gate holds" || no "block refused: $blk"
+blk=$(printf '  evaluator: PASS\n' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" block 2>/dev/null); grep -q '```yaml' <<<"$blk" && ok "block is never gated (the lease ends on it)" || no "block gated: $blk"
+E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate 2>/dev/null && no "gate holds a second time" || ok "gate holds a second time"
 hk=$(echo '{}' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" stop-hook); [ "$(jq -r .decision <<<"$hk")" = block ] && ok "stop-hook blocks with a reason" || no "stop-hook: $hk"
 E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate 2>/dev/null && ok "gate lets go after 3 refusals" || no "gate lets go after 3 refusals"
 E bash "$S/run-meta.sh" start worker >/dev/null
