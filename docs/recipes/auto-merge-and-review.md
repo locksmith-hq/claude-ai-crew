@@ -60,6 +60,11 @@ Secrets and variables (names only):
 
 When switching from a repo-local review workflow, add the caller and delete the old workflow in the same PR, so two workflows never set `merge-ready` at once.
 
+## Central review (one workflow for every repo)
+With `"review": {"central": true}` in crew.json, the plan repo holds the only review workflow (`templates/callers/crew-review-central.yml`, installed as `crew-review.yml`). The tooling dispatcher dispatches it on each code repo's PR events, and its sweep re-dispatches PRs whose head has no `merge-ready` result or an `error`. Code repos keep `merge-ready` as a required check and hold no review workflow, so a PR can never edit the workflow that reviews it, and review logs stay in the private plan repo. Per-repo callers stand down while the key is on.
+
+Every run records `merge-review <sha>: PASS|FAIL|ERROR`. FAIL wakes the author; ERROR is retried by the sweep. The third non-PASS since the owner's last comment on the PR adds `needs-owner` to the PR, opens a `needs-owner` issue, and stops agent wakes for it; an owner comment on the PR starts a new count.
+
 ## Owner approval: three path lists
 Observed 2026-11: a gate that covers whole files and folders gets bypassed with `--admin`, and the owner cannot review their own PRs. Keep the owner gate to what only the owner can decide (features and behaviour, look, budget), and give security-critical code a stronger automatic gate instead:
 

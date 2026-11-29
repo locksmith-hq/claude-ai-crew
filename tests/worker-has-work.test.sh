@@ -37,6 +37,8 @@ check "red PRs are work" '[]' '[]' "$both" 0
 echo '[{"pull_request":{},"user":{"login":"acme-pm[bot]"}}]' >"$t/fx/rf.json"
 check "no persona: every review-failed PR counts" '[]' '[]' "work: 1 of your PR(s) failed merge review\n$both" 0
 check "persona argument: only its own PRs, old login included" '[]' '[]' 'work: CI is red on claude/change-b2-red' 0 worker-b
+echo '[{"pull_request":{},"user":{"login":"acme-pm[bot]"},"labels":[{"name":"needs-owner"}]}]' >"$t/fx/rf.json"
+check "a review-failed PR with needs-owner waits for the owner" '[]' '[]' "$both" 0
 echo '[]' >"$t/fx/rf.json"
 check "hold-workers blocker: idle despite work" '[{"number":1}]' '[]' 'idle' 1
 check "rescued change's red PR skipped" '[]' '[{"title":"Rescue: CI","body":"Change: a1-red\nstuck"}]' 'work: CI is red on claude/change-b2-red' 0

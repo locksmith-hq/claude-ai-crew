@@ -86,13 +86,15 @@ cmd_init() {
 # crew _install-callers <repo> <harness-repo> <ref> <runner> <workdir> <dry> <plan-repo> <plan|code>
 cmd_install_callers() {
   local repo="$1" hrepo="$2" href="$3" runner="$4" work="$5" dry="$6" plan="$7" kind="${8:-plan}" d
+  # review.central: the plan repo holds the one review workflow and code repos none (review.yml, central mode).
+  local central=false; [ -f "$work/plan/crew.json" ] && central=$(jq -r '.review.central // false' "$work/plan/crew.json")
   callers_for() { # which caller templates a repo kind gets
     local f b
     for f in "$HARNESS"/templates/callers/*.yml; do
       [ -f "$f" ] || continue; b=$(basename "$f")
-      case "$kind:$b" in
-        code:crew-wake.yml|code:crew-review.yml) echo "$f" ;;
-        plan:crew-wake.yml|plan:crew-change-sync.yml|plan:crew-owner-alert.yml) echo "$f" ;;
+      case "$central:$kind:$b" in
+        *:code:crew-wake.yml|false:code:crew-review.yml) echo "$f" ;;
+        *:plan:crew-wake.yml|*:plan:crew-change-sync.yml|*:plan:crew-owner-alert.yml|true:plan:crew-review-central.yml) echo "$f" ;;
       esac
     done
   }
@@ -106,7 +108,7 @@ cmd_install_callers() {
   git -C "$d" checkout -q -b crew/install-workflows || return 1
   mkdir -p "$d/.github/workflows"
   for f in $(callers_for); do
-    sed -e "s#<HARNESS_REPO>#$hrepo#g" -e "s#<HARNESS_REF>#$href#g" -e "s#<PLAN_REPO>#$plan#g" "$f" > "$d/.github/workflows/$(basename "$f")"
+    sed -e "s#<HARNESS_REPO>#$hrepo#g" -e "s#<HARNESS_REF>#$href#g" -e "s#<PLAN_REPO>#$plan#g" "$f" > "$d/.github/workflows/$(basename "$f" | sed 's/-central//')"
   done
   # Schedules are generated from crew.json (one caller per role), not copied from fixed templates.
   if [ "$kind" = plan ] && [ "$runner" = actions ] && [ -f "$work/plan/crew.json" ]; then
