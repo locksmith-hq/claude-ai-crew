@@ -43,9 +43,9 @@ for f in bad-default bad-model; do
   bash "$R/scripts/validate-pack.sh" "$W/$f.json" >/dev/null 2>&1 && no "validate-pack accepts $f" || ok "validate-pack rejects $f"
 done
 
-# the merge-ready strings route.sh matches are the ones review.yml sets
+# the merge-ready strings route.sh matches are the ones review.yml (and review-record.sh) sets
 for s in 'Claude review FAIL' 'owned paths' 'unchecked tasks'; do
-  if grep -qF "st failure \"$s" "$R/.github/workflows/review.yml" && grep -qF "\"$s\"*" "$R/scripts/route.sh"
+  if cat "$R/.github/workflows/review.yml" "$R/scripts/review-record.sh" | grep -qF "st failure \"$s" && grep -qF "\"$s\"*" "$R/scripts/route.sh"
   then ok "status '$s' set by review.yml and matched by route.sh"; else no "status '$s' out of sync"; fi
 done
 grep -qF 'bash .crew/harness/scripts/review-tier.sh .crew/plan/crew.json' "$R/.github/workflows/review.yml" \

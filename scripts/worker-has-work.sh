@@ -18,8 +18,9 @@ me=${AGENT_PERSONA:+$(crew_role_logins "$AGENT_PERSONA")}  # one login per line
 # shellcheck disable=SC2016 # jq variables
 mine='select(env.me == "" or (.user.login as $l | env.me | split("\n") | index($l)))'; export me
 
-# Your PRs whose merge review failed (fix the findings first)
-n=$(gh api "repos/$CODE_REPO/issues?labels=review-failed&state=open" -q "[.[]|select(.pull_request)|$mine]|length")
+# Your PRs whose merge review failed (fix the findings first). A PR with needs-owner (3 failed reviews) waits for the owner.
+own='select(any(.labels[]?; .name == "needs-owner")|not)'
+n=$(gh api "repos/$CODE_REPO/issues?labels=review-failed&state=open" -q "[.[]|select(.pull_request)|$own|$mine]|length")
 [ "$n" -gt 0 ] && work+=("$n of your PR(s) failed merge review")
 
 # Red main CI goes to default_worker only (observed 2026-11: one red main fired all three workers in 5 min)
@@ -49,7 +50,7 @@ while IFS=$'\t' read -r n ref auto; do
   elif compgen -G "$CREW_PLAN_DIR/${PATH_CHANGES%/}/archive/*-$id" >/dev/null; then
     work+=("PR #$n is not merging (auto-merge off, change archived)")
   fi
-done < <(gh api "repos/$CODE_REPO/pulls?state=open&per_page=100" -q ".[]|$mine|select(.head.ref|startswith(\"claude/change-\"))
+done < <(gh api "repos/$CODE_REPO/pulls?state=open&per_page=100" -q ".[]|$own|$mine|select(.head.ref|startswith(\"claude/change-\"))
   |select(.updated_at != null and (.updated_at|fromdateiso8601) < $cutoff)|[.number, .head.ref, (.auto_merge != null)]|@tsv" 2>/dev/null)
 
 # Changes a worker may take now (dependency-aware, not parked, not claimed), and finished ones to archive.
