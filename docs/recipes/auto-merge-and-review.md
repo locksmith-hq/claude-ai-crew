@@ -16,13 +16,13 @@ A workflow runs when auto-merge is enabled on a PR and on every push to such a P
 1. Owner PRs on a non-agent branch pass (the owner reviews their own work).
 2. Protected paths need the owner's approval of this head commit (or of an earlier head with the same PR diff). An owner review, or an owner `approved` comment (below), re-runs the job. Security paths also need the `adversarial` workflow to pass on the head and get the strongest reviewer tier (below).
 3. Completeness: every task file the PR touches is fully ticked (planning-only PRs exempt).
-4. Review: an independent model (in a fresh session that did not write the code) reads the diff against the spec and the security rules and posts one verdict comment `merge-review <sha>: PASS|FAIL`. A PASS resolves the reviewer's open threads.
+4. Review: an independent model (in a fresh session that did not write the code) reads the diff against the spec and the security rules and returns a schema-checked verdict (`--json-schema`); the workflow posts `merge-review <sha>: PASS|FAIL` and sets the status. A PASS resolves the reviewer's open threads.
 5. Reviewer by risk: the model comes from the plan repo's `crew.json` `review.tiers` (below). A diff that only touches `review.skip_globs` passes on CI and steps 1 to 3 alone.
 
 Design details that mattered:
 - **The status is set only by this workflow.** A PR whose job never ran has no status and cannot merge. A skipped job would count as passing; a missing status does not.
 - **Patch-id reuse:** a PASS for an earlier head, or the owner's approval of one, still counts while the PR's own diff (patch-id against the default branch) is unchanged, for example after merging main in. This avoids re-reviewing for a no-op push.
-- **Only the review action's verdict counts:** the verdict comment must come from a bot whose login starts with `claude`. Role Apps are bots too, so a role cannot post its own PASS.
+- **Only the review action's verdict counts:** `merge-ready` is set from the action's structured output, never from comment text, so no comment (a role App's included) can pass a PR. The verdict comment is posted by the workflow (`github-actions[bot]`) and is read only for patch-id reuse.
 - **Reviewer rules:** never push, never approve, inline comments only for real problems, a finding in the top-priority checks (secrets, spec) is a FAIL.
 - **Keep the review in Actions, not a routine,** so the verdict comes from a fixed identity agents cannot act as (see `github-apps-and-identity.md`).
 - A review that times out leaves the status pending. Recovery: disable and re-enable auto-merge.

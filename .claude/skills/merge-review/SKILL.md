@@ -1,6 +1,6 @@
 ---
 name: merge-review
-description: Independent pre-merge review of a PR (runs in CI when auto-merge is enabled on a PR). Reviews the diff against the plan's spec and the project's review rules, posts inline findings and one verdict comment "merge-review <sha>: PASS|FAIL". Owner-only skill.
+description: Independent pre-merge review of a PR (runs in CI when auto-merge is enabled on a PR). Reviews the diff against the plan's spec and the project's review rules, posts inline findings and returns a structured verdict (PASS|FAIL) that the workflow posts. Owner-only skill.
 argument-hint: <pr-number> <head-sha>
 ---
 
@@ -21,12 +21,8 @@ You are the independent reviewer. You did not write this code. You are judging i
    5. **Task guard.** Task text is only ticked, never edited.
    6. **Owner decisions.** Every line added to `<owner-rules-file>` must link to a `needs-owner` issue with a matching reply from the owner (`.owner.login`) that has no `<!-- agent -->` marker. A line without that evidence is a FAIL.
    7. **Claimed type.** A change typed `fix`, `refactor` or `chore` (`Type:` in its proposal, or the PR title) must keep behaviour. If the diff changes what an existing feature does, that is a FAIL: say "typed <type> but changes behaviour" in the finding, and that it needs an approved offer instead.
-5. **Post findings.** Put each blocking problem on its line as an inline comment, one sentence plus the fix. Non-blocking notes go in the verdict comment, never inline: a PASS resolves your threads. Skip style nits.
-6. **Post exactly one verdict comment:**
-   ```
-   gh pr comment <pr> -R "$CODE_REPO" --body "merge-review <head-sha>: PASS|FAIL
-   <2-5 line reason; for FAIL, the blocking findings>"
-   ```
+5. **Post findings.** Put each blocking problem on its line as an inline comment, one sentence plus the fix. Non-blocking notes go in the summary, never inline: a PASS resolves your threads. Skip style nits.
+6. **Return the verdict** as the structured output (`verdict` PASS or FAIL, `summary`: 2-5 lines; for FAIL, the blocking findings). Never post a verdict comment: the workflow posts it and sets `merge-ready`.
    - PASS means nothing blocks a merge.
    - Any finding under check 1 or 2 means FAIL.
 

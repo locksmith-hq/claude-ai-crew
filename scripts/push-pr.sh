@@ -7,7 +7,7 @@
 #      origin/main and pushes that instead (never to a merged PR's branch);
 #   3. origin/<branch> has commits you lack (another session pushed): stops, exit 4, so you look before merging;
 #   4. a stacked base branch whose PR already merged: retargets to main;
-#   5. in the plan checkout, runs check-task-edits.sh before the push, not after CI;
+#   5. in the plan checkout, runs check-task-edits.sh before the push, not after CI, and refuses an archive whose code PR is open;
 #   6. git push -u (never force), then opens a non-draft PR labelled in-progress (plus --label) whose body ends
 #      with the attribution line, or prints the open one. Last line: "PR #<n> <url>".
 # Exit: 0 pushed, 2 usage or not a claude/* branch, 3 push or API failure, 4 remote ahead, 5 guard failed,
@@ -71,6 +71,16 @@ fi
 # 5. The task-edit and agent-system guard fails in CI otherwise; run it now (plan checkout only).
 if [ "$(cd "$top" && pwd -P)" = "$(cd "$CREW_PLAN_DIR" && pwd -P)" ] && [ -f "$here/check-task-edits.sh" ]; then
   BRANCH="$branch" GUARD_DIR="$top" bash "$here/check-task-edits.sh" || die 5 "check-task-edits.sh failed; fix it before pushing"
+fi
+# Done means merged: archiving while the change's code PR is open marked 9 changes done with their code unmerged and
+# no role woken for it (observed 2026-11). The archive waits for the merge.
+if [ "$(cd "$top" && pwd -P)" = "$(cd "$CREW_PLAN_DIR" && pwd -P)" ]; then
+  ch=${PATH_CHANGES%/}
+  for id in $(git diff --no-renames --name-only --diff-filter=A "origin/$MAIN...HEAD" -- "$ch/archive" 2>/dev/null |
+      sed -nE "s#^$ch/archive/[0-9]{4}-[0-9]{2}-[0-9]{2}-([^/]+)/.*#\1#p" | sort -u); do
+    o=$(gh api "repos/$CODE_REPO/pulls?state=open&per_page=100" -q ".[]|.head.ref|select(. == \"claude/change-$id\" or test(\"^claude/change-$id-r[0-9]+$\"))" | head -1)
+    [ -z "$o" ] || die 5 "this push archives $id while its code PR ($o) is open: tick and push now, archive after the code PR merges"
+  done
 fi
 
 # 6. Push, then the PR.

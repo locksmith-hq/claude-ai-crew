@@ -5,6 +5,8 @@
 #   run-meta.sh block < fields print the complete ```yaml block: report + agent fields from stdin
 #   run-meta.sh eval PASS|FAIL record the independent evaluator's verdict for push-check
 #   run-meta.sh push-check     pre-push hook: refuse a push that ticks tasks without an evaluator PASS
+#   run-meta.sh gate           a worker run may end: exit 1 (and say why) while run time and takeable work remain
+#   run-meta.sh stop-hook      the same gate as a Claude Code Stop hook (JSON on stdout)
 # The agent appends `subagents:` and outcome fields itself (it is the only one that knows them).
 # Never prints secret values: only allow-listed env var names that look like session ids.
 # Plan format: task ticks (`- [x]`) in `*tasks.md` files are the reference plan format (OpenSpec-style
@@ -76,7 +78,29 @@ $(repo_report "plan_" "$CREW_PLAN_DIR" "$BASE_PLAN")
   runner: "$(nproc 2>/dev/null || sysctl -n hw.ncpu) cpu, ${mem_gb} GB"
 EOT
     ;;
+  gate)
+    # A worker run ends only when its time is used or nothing is takeable: a run per slice cost about 2 of every 4
+    # minutes in fixed setup (observed 2026-11: 35 runs of about 4 min on one task). A change the worker cannot do
+    # leaves the list through `x-blocked-by` (change-status.sh), so the gate never holds a run on work it cannot do.
+    # After 3 refusals it lets the run end, so a wrong list cannot trap a run.
+    grep -q '^KIND=worker' "$state" 2>/dev/null || exit 0
+    start=$(sed -n 's/^START_EPOCH=//p' "$state"); refused=$(grep -c '^GATE=' "$state" || true)
+    left=$(( $(crew_get '.dispatch.run_minutes' 45) * 60 - 600 - $(date -u +%s) + ${start:-0} ))
+    [ "$left" -gt 0 ] && [ "${refused:-0}" -lt 3 ] || exit 0
+    ready=$(printf '%s' "${RUN_GATE_READY-$(bash "$(dirname "$0")/change-status.sh" --ready 2>/dev/null | head -3)}" | tr '\n' ' ')
+    [ -n "${ready// }" ] || exit 0
+    echo "GATE=$(date -u +%s)" >> "$state"
+    echo "run-meta: keep working, do not end the run: $((left / 60)) min left and takeable: ${ready% }. A slice is a commit, not a run: go back to worker step 1. A change you cannot do: set x-blocked-by (worker step 5)." >&2
+    exit 1
+    ;;
+  stop-hook)
+    cat >/dev/null  # the hook input is not needed: the gate reads the run state
+    if ! r=$(bash "$0" gate 2>&1); then jq -cn --arg r "$r" '{decision: "block", reason: $r}'; fi
+    exit 0
+    ;;
   block)
+    # Refuse the run log while the run should go on: the log is the run's last step (run-log skill).
+    bash "$0" gate || exit 3
     # One fenced block, never nested: agent fields (2-space indented YAML) come on stdin.
     echo '```yaml'
     bash "$0" report
@@ -108,5 +132,5 @@ EOT
       exit 1
     fi
     ;;
-  *) echo "usage: $0 start <kind> | report | block < agent-fields | eval PASS|FAIL | push-check" >&2; exit 2 ;;
+  *) echo "usage: $0 start <kind> | report | block < agent-fields | eval PASS|FAIL | push-check | gate | stop-hook" >&2; exit 2 ;;
 esac

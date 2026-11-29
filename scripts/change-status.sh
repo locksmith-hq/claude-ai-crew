@@ -8,11 +8,13 @@
 #   parked     an open needs-rescue issue names this change (detail: rescue #n, or owner #n once the lead
 #              escalated it with needs-owner), or an open needs-owner-only issue names it and the next unticked
 #              task is a `Gate:` task (detail: owner #n). Owner gates go last, so they block only their own tasks.
+#              Also parked: `x-blocked-by: <issue>` (`#n`, `n` or `owner/repo#n`) in the change's .openspec.yaml while that
+#              issue is open (detail: blocked-by #n). Whoever finds the change blocked sets it; closing the issue clears it.
 #   claimed    another worker holds the change lock (detail: holder)
 #   owned      another agent App opened the change's PR (detail: its login); only that author continues it
 #              (an ownership rule). The caller is AGENT_PERSONA's App; without one, every App-owned PR counts.
 #   review     every task ticked on the branch; waiting for the merge queue
-#   finished   every task ticked on main but not archived
+#   finished   every task ticked on main, its code PR merged, not archived (while the code PR is open: review)
 # Usage: scripts/change-status.sh [--ready|--plannable]
 #   --ready      prints only ids a worker may take now
 #   --plannable  prints unwritten roadmap rows that can start today, in roadmap order: every id in the row's
@@ -60,6 +62,20 @@ dep_state() {
 # workers claimed one, one released it, the other opened a rescue).
 unrelated() { crew_code_git rev-parse -q --verify origin/main >/dev/null && crew_code_git rev-parse -q --verify "origin/claude/change-$1" >/dev/null &&
   ! crew_code_git merge-base origin/main "origin/claude/change-$1" >/dev/null; }
+# The explicit block: read from the change's newest branch, so a worker's plan push takes effect before it merges.
+blocked_by() {
+  local b
+  b=$(crew_plan_git for-each-ref --sort=-committerdate --count=1 --format='%(refname:short)' \
+    "refs/remotes/origin/claude/change-$1" "refs/remotes/origin/claude/change-$1-r*")
+  { [ -n "$b" ] && crew_plan_git show "$b:$CH/$1/.openspec.yaml" 2>/dev/null || cat "$CH/$1/.openspec.yaml" 2>/dev/null; } |
+    sed -nE 's/^x-blocked-by:[[:space:]]*"?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#?([0-9]+)"?[[:space:]]*$/\1|\2/p' | head -1
+}
+# open_issue <repo|""> <n>: the issue is open (BLOCKED_OPEN lists "<repo>#<n>" lines in tests; fails open to "open")
+open_issue() {
+  local r=${1:-$PLAN_REPO}
+  if [ -n "${BLOCKED_OPEN+x}" ]; then grep -qxF "$r#$2" <<<"$BLOCKED_OPEN"; return; fi
+  [ "$(gh api "repos/$r/issues/$2" -q .state 2>/dev/null || echo open)" = open ]
+}
 deps_of() { sed -nE 's/^x-depends_on:[[:space:]]*\[(.*)\][[:space:]]*$/\1/p' "$CH/$1/.openspec.yaml" 2>/dev/null | tr ',' '\n' | tr -d ' "'"'" | grep -v '^$'; }
 
 if [ "${1:-}" = --plannable ]; then
@@ -101,6 +117,8 @@ for id in $ids; do
   if all_ticked "$t"; then
     if all_ticked "$(cat "$CH/$id/tasks.md")"; then state=finished; else state=review; fi
     detail=""
+    # Done means merged: archiving before the code PR merges hid 9 open code PRs from every role (observed 2026-11).
+    [ "$state" = finished ] && code_pr_open "$id" && { state=review; detail="code PR open"; }
   else
     state=ready; detail=""
     for d in $(deps_of "$id"); do
@@ -120,6 +138,8 @@ for id in $ids; do
         state=parked; detail="$([ "$k" = rescue ] && echo rescue || echo owner) #$(cut -d' ' -f1 <<<"$b")"; break
       done
     fi
+    if [ "$state" != blocked ] && [ "$state" != parked ] && IFS="|" read -r br bn < <(blocked_by "$id") && [ -n "${bn:-}" ] && open_issue "$br" "$bn"; then
+      state=parked; detail="blocked-by ${br}#$bn"; fi
     # A Gate: task is the owner's or the lead's, so a change whose next task is one is never worker work, issue or not
     # (observed 2026-11: one change fired 16 times in a day on its workflow gate).
     if { [ "$state" = ready ] || [ "$state" = stackable ]; } && [ "$gate_next" = 1 ]; then

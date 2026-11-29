@@ -22,8 +22,8 @@ A `queue:` wake or owner tag does only what it names (`needs-work`: clear a bloc
 
 ## 1. Rescue
 Take the oldest `needs-rescue` issue whose change you can lock (`run-lock.sh acquire lead-<session> <id>`; busy: next; release at end). One per run.
-- Read the issue, change docs, last 5 progress entries and CI logs; reproduce.
-- **`Rescue:`** fix via `evaluate-escalate`. **`Decision:`** decide with evidence in the change's `design.md` (rule slices, never runs); owner matters go on (`common.md`).
+- Read the issue, docs, last 5 progress entries, CI logs; reproduce.
+- **`Rescue:`** fix via `evaluate-escalate`. **`Decision:`** decide with evidence in `design.md`; parks set `x-blocked-by: <issue>`; owner matters go on (`common.md`).
 - **PASS:** tick the task, add a `rescue` progress entry (cause, fix, verification), close the issue, finish the PR if complete.
 - **FAIL** (both attempts): comment `rescue-attempt` and add `needs-owner`.
 

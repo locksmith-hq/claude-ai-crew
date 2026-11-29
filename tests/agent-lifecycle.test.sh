@@ -25,7 +25,7 @@ echo x > "$W/code/a.txt"; git -C "$W/code" add -A; git -C "$W/code" commit -qm i
 git -C "$W/plan" fetch -q origin; git -C "$W/code" fetch -q origin
 # a bare gh stub and curl stub so preflight needs no network
 mkdir -p "$W/bin"; printf '#!/bin/sh\nexit 0\n' > "$W/bin/gh"; cp "$W/bin/gh" "$W/bin/curl"; chmod +x "$W/bin/gh" "$W/bin/curl"
-E() { env -i HOME="$W" PATH="$W/bin:$PATH" CREW_PLAN_DIR="$W/plan" CREW_CODE_DIR="$W/code" RUN_META_STATE="$W/meta.env" BG_DIR="$W/bg" FIXFILE="$W/fixed" "$@"; }
+E() { env -i HOME="$W" PATH="$W/bin:$PATH" RUN_GATE_READY= CREW_PLAN_DIR="$W/plan" CREW_CODE_DIR="$W/code" RUN_META_STATE="$W/meta.env" BG_DIR="$W/bg" FIXFILE="$W/fixed" "$@"; }
 mkdir -p "$W/bg"
 
 # ---- run-meta
@@ -47,6 +47,19 @@ E bash "$S/run-meta.sh" eval FAIL; (cd "$W/plan" && E bash "$S/run-meta.sh" push
 E bash "$S/run-meta.sh" eval PASS; (cd "$W/plan" && E bash "$S/run-meta.sh" push-check) >/dev/null 2>&1 && ok "eval PASS lets the push through" || no "eval PASS lets the push through"
 E bash "$S/run-meta.sh" eval MAYBE >/dev/null 2>&1; [ $? = 2 ] && ok "eval rejects other verdicts" || no "eval rejects other verdicts"
 git -C "$W/plan" checkout -q main; rm -f "$W/meta.env"
+# gate: a worker run with time left and takeable work may not end; no work, no time, a non-worker, or 3 refusals may
+E bash "$S/run-meta.sh" start worker >/dev/null
+E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate 2>/dev/null && no "gate holds a worker with time and work" || ok "gate holds a worker with time and work"
+blk=$(printf '  evaluator: n/a\n' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" block 2>&1); [ $? = 3 ] && ! grep -q '```yaml' <<<"$blk" && ok "block refused while the gate holds" || no "block refused: $blk"
+hk=$(echo '{}' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" stop-hook); [ "$(jq -r .decision <<<"$hk")" = block ] && ok "stop-hook blocks with a reason" || no "stop-hook: $hk"
+E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate 2>/dev/null && ok "gate lets go after 3 refusals" || no "gate lets go after 3 refusals"
+E bash "$S/run-meta.sh" start worker >/dev/null
+E env RUN_GATE_READY="" bash "$S/run-meta.sh" gate && ok "gate passes with nothing takeable" || no "gate passes with nothing takeable"
+sed -i.bak "s/^START_EPOCH=.*/START_EPOCH=$(( $(date +%s) - 3000 ))/" "$W/meta.env"; rm -f "$W/meta.env.bak"
+E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate && ok "gate passes when run time is used" || no "gate passes when run time is used"
+E bash "$S/run-meta.sh" start lead >/dev/null; E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" gate && ok "gate ignores other roles" || no "gate ignores other roles"
+hk=$(echo '{}' | E env RUN_GATE_READY="c1" bash "$S/run-meta.sh" stop-hook); [ -z "$hk" ] && ok "stop-hook allows when the gate passes" || no "stop-hook allow: $hk"
+rm -f "$W/meta.env"
 
 # ---- key_env / id_env aliases and the App id lookup
 jq '.roles.lead.key_env="OLDKEY_LEAD" | .roles.lead.id_env="OLDID_LEAD"' "$W/plan/crew.json" > "$W/crew4.json"
