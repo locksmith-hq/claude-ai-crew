@@ -121,7 +121,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ steps.crewtok.outputs.token || secrets.CREW_REPO_TOKEN || github.token }}
-          show_full_output: true
+          # false: a public caller repo would print the private plan repo's files in public Actions logs.
+          show_full_output: false
           prompt: |
             You are the ${{ inputs.role }} role (persona ${{ inputs.role }}). This is a ${{ inputs.kind }} run on a GitHub Actions runner.
             Checkouts, side by side in the workspace: harness/ (CREW_HARNESS_DIR), plan/ (CREW_PLAN_DIR), code/ (CREW_CODE_DIR; more code repos as code-<name>/).
