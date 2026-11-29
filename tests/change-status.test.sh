@@ -74,4 +74,13 @@ mk g2-gate '' '- [x] 1.1 a\n- [ ] 1.2 Gate: the lead adds a workflow job\n'; exp
 mk d1-dep 'x-depends_on: [a0-base]' '- [ ] 1.1 a\n'
 own d1-dep 'claude/change-a0-base-r2\tacme-a[bot]' 'stackable on a0-base' 'archived dependency with an open code PR'
 own d1-dep 'claude/change-a0-based\tacme-a[bot]' 'ready' 'archived dependency, similar id'; rm -rf changes/d1-dep
+# x-blocked-by parks a change while its issue is open; a closed issue clears it with no edit.
+mk b2-blk 'x-blocked-by: "#83"' '- [ ] 1.1 a\n'
+bl() { got=$(BLOCKED_OPEN="$2" run | awk -F'\t' -v id="$1" '$1==id{print $2" "$3}' | sed 's/ $//'); [ "$got" = "$3" ] && ok "blocked-by: $4" || no "blocked-by: $4: expected '$3', got '$got'"; }
+bl b2-blk 'acme/plan#83' 'parked blocked-by #83' 'open issue parks'
+bl b2-blk '' 'ready' 'closed issue clears'
+mk b3-blk 'x-blocked-by: other/repo#5' '- [ ] 1.1 a\n'
+bl b3-blk 'other/repo#5' 'parked blocked-by other/repo#5' 'another repo'; rm -rf changes/b2-blk changes/b3-blk
+# Done means merged: every task ticked on main but the code PR still open is review, not finished.
+own t1-auth 'claude/change-t1-auth\tacme-a[bot]' 'review code PR open' 'finished waits for the code PR'
 echo "change-status.test: $pass passed, $failn failed"; [ "$failn" = 0 ]

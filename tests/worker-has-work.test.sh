@@ -15,7 +15,7 @@ cat >"$t/bin/gh" <<'EOF'
 # gh api <url> -q <filter>: the fixture named for the url, through jq
 url=$2; q=${4:-.}
 case "$url" in
-  *hold-workers*) f=hold ;; *needs-rescue*) f=rescue ;; *review-failed*) f=rf ;; *pulls*) f=pulls ;; */plan) f=repo ;;
+  *hold-workers*) f=hold ;; *needs-rescue*) f=rescue ;; *review-failed*) f=rf ;; *pulls/[0-9]*) f=pr ;; *pulls*) f=pulls ;; */plan) f=repo ;;
   *runs?branch=main*) f=main ;; *runs*) f=red ;; *) exit 1 ;;
 esac
 jq -r "$q" "$FX/$f.json"
@@ -56,4 +56,13 @@ check "plan repo without auto-merge: planning PR is not work" '[]' '[]' 'idle' 1
 echo '[]' >"$t/fx/pulls.json"; echo '{"workflow_runs":[{"conclusion":"failure"}]}' >"$t/fx/main.json"
 check "red main is default_worker's" '[]' '[]' 'work: main CI is red' 0 worker-a
 check "red main does not wake another worker" '[]' '[]' 'idle' 1 worker-b
+# A PR of yours that should merge and has not for an hour is work; a recent one, or one with a rescue open, is not.
+cp "$t/fx/pulls.json" "$t/fx/pulls.bak"; mkdir -p "$t/plan/changes/archive/2026-01-01-c3-done"
+echo '[{"number":5,"user":{"login":"acme-old-b[bot]"},"head":{"ref":"claude/change-c2-stuck-r2"},"auto_merge":{},"updated_at":"2020-01-01T00:00:00Z"},
+       {"number":6,"user":{"login":"acme-old-b[bot]"},"head":{"ref":"claude/change-c3-done"},"auto_merge":null,"updated_at":"2020-01-01T00:00:00Z"},
+       {"number":8,"user":{"login":"acme-old-b[bot]"},"head":{"ref":"claude/change-c4-new"},"auto_merge":{},"updated_at":"2999-01-01T00:00:00Z"}]' >"$t/fx/pulls.json"
+echo '{"mergeable_state":"blocked"}' >"$t/fx/pr.json"; echo '{"workflow_runs":[{"conclusion":"success"}]}' >"$t/fx/red.json"
+check "stale PRs of yours that are not merging are work" '[]' '[]' 'work: PR #5 is not merging (blocked)\nwork: PR #6 is not merging (auto-merge off, change archived)' 0 worker-b
+check "a rescue on the change silences its PR" '[]' '[{"title":"Rescue: c2-stuck 1.1","body":""}]' 'work: PR #6 is not merging (auto-merge off, change archived)' 0 worker-b
+mv "$t/fx/pulls.bak" "$t/fx/pulls.json"; echo '{"workflow_runs":[{"conclusion":"failure"}]}' >"$t/fx/red.json"
 echo "worker-has-work.test: $pass passed, $failn failed"; [ "$failn" = 0 ]

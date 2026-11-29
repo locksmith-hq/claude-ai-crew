@@ -17,7 +17,7 @@ Red main never stops you from taking and working on a change. Your change PR mer
 
 ## Finish a PR
 When the last task is ticked and verified, or a planning, archive or lead PR is done:
-1. If it ticks a change's last task, archive the change in this PR first (`archive-change` steps 2-4).
+1. Never archive here: `archive-change` runs once the code PR merged.
 2. Comment a summary: what changed (3 lines), how it was verified, the risks.
 3. Run `gh pr merge <n> --auto --merge -R "$CODE_REPO"`. This starts the independent review; GitHub merges once every required check and the `merge-ready` status pass.
 
@@ -34,4 +34,4 @@ Oldest first, at most 4 per run; one failure does not stop the others. Lock the 
 Push with `bash "$CREW_HARNESS_DIR/scripts/push-pr.sh"`. Exit 4: another session pushed; read its commits first (maybe the same fix).
 - **Red CI:** run `bash "$CREW_HARNESS_DIR/scripts/ci-failures.sh" <n>` (works when job logs are blocked): failed steps, annotations, `merge-ready`, conflicts; `nothing to fix` if merged. Fix, push once.
 - **`needs owner approval`** (an annotation of the failed review): never re-arm auto-merge; open a `Decision:` issue labelled `needs-rescue` in `$PLAN_REPO`.
-- **`merge-ready` stuck on pending** (review timed out): `gh pr merge <n> --disable-auto`, then `--auto --merge` again. Any other `merge-ready` error: read the annotations first.
+- **`merge-ready` pending an hour, or `review ended without a verdict`:** `gh pr merge <n> --disable-auto`, then `--auto --merge` again. Any other `merge-ready` error: read the annotations first.
