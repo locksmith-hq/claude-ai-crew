@@ -25,7 +25,7 @@ jobs:
   review:
     uses: <HARNESS_REPO>/.github/workflows/review.yml@<HARNESS_REF>
     permissions:
-      contents: read
+      contents: write # only for the resolve-threads job, which central mode skips; GitHub checks the grant even so
       pull-requests: write
       issues: write
       statuses: write

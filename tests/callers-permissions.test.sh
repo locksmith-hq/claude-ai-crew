@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 2
 command -v ruby >/dev/null 2>&1 || { echo "callers-permissions.test: ruby missing, skipped"; exit 0; }
 ruby -ryaml -e '
 LEVEL = {"none"=>0, "read"=>1, "write"=>2}
-map = {"crew-wake"=>"wake","crew-review"=>"review","crew-change-sync"=>"change-sync","crew-owner-alert"=>"owner-alert",
+map = {"crew-wake"=>"wake","crew-review"=>"review","crew-review-central"=>"review","crew-change-sync"=>"change-sync","crew-owner-alert"=>"owner-alert",
        }
 # the schedule callers are generated from crew.json, one per role: check every generated file
 require "tmpdir"
