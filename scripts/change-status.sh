@@ -138,7 +138,9 @@ for id in $ids; do
         state=parked; detail="$([ "$k" = rescue ] && echo rescue || echo owner) #$(cut -d' ' -f1 <<<"$b")"; break
       done
     fi
-    if [ "$state" != blocked ] && [ "$state" != parked ] && IFS="|" read -r br bn < <(blocked_by "$id") && [ -n "${bn:-}" ] && open_issue "$br" "$bn"; then
+    # No process substitution here: the dispatcher's Lambda has no /dev/fd (observed 2026-11-29, "/dev/fd/63: No such file").
+    bb=""; [ "$state" = blocked ] || [ "$state" = parked ] || bb=$(blocked_by "$id")
+    if [ -n "$bb" ] && IFS="|" read -r br bn <<<"$bb" && [ -n "${bn:-}" ] && open_issue "$br" "$bn"; then
       state=parked; detail="blocked-by ${br}#$bn"; fi
     # A Gate: task is the owner's or the lead's, so a change whose next task is one is never worker work, issue or not
     # (observed 2026-11: one change fired 16 times in a day on its workflow gate).
