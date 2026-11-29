@@ -40,6 +40,9 @@ done
 # on a change already archived (observed 2026-11: 9 such PRs sat 1-4 days; a merge-ready error or a missing auto-merge
 # woke no one, only the review-failed label did). The detail is the merge state, so the wake key stays stable.
 cutoff=$(( $(date -u +%s) - 3600 ))
+# A variable and a here-string, never process substitution: the dispatcher's Lambda has no /dev/fd.
+stale=$(gh api "repos/$CODE_REPO/pulls?state=open&per_page=100" -q ".[]|$own|$mine|select(.head.ref|startswith(\"claude/change-\"))
+  |select(.updated_at != null and (.updated_at|fromdateiso8601) < $cutoff)|[.number, .head.ref, (.auto_merge != null)]|@tsv" 2>/dev/null)
 while IFS=$'\t' read -r n ref auto; do
   [ -n "$n" ] || continue
   id=${ref#claude/change-}; id=${id%-r[0-9]*}
@@ -50,8 +53,7 @@ while IFS=$'\t' read -r n ref auto; do
   elif compgen -G "$CREW_PLAN_DIR/${PATH_CHANGES%/}/archive/*-$id" >/dev/null; then
     work+=("PR #$n is not merging (auto-merge off, change archived)")
   fi
-done < <(gh api "repos/$CODE_REPO/pulls?state=open&per_page=100" -q ".[]|$own|$mine|select(.head.ref|startswith(\"claude/change-\"))
-  |select(.updated_at != null and (.updated_at|fromdateiso8601) < $cutoff)|[.number, .head.ref, (.auto_merge != null)]|@tsv" 2>/dev/null)
+done <<<"$stale"
 
 # Changes a worker may take now (dependency-aware, not parked, not claimed), and finished ones to archive.
 status=$(bash "$(dirname "$0")/change-status.sh")

@@ -180,7 +180,7 @@ event() { # <event.json>; GITHUB_EVENT_NAME says which event it is
       local wf concl br trig pr sha
       # PR and status lookups go to the repo the run came from, not repos.code[0]: a crew can have several code repos.
       CODE_REPO=$(jq -r --arg d "$CODE_REPO" '.repository.full_name // $d' "$ev")
-      read -r wf concl br trig pr sha < <(jq -r '.workflow_run|[.name, .conclusion, .head_branch, .event, (.pull_requests[0].number // ""), (.head_sha // "")]|@tsv' "$ev")
+      read -r wf concl br trig pr sha <<<"$(jq -r '.workflow_run|[.name, .conclusion, .head_branch, .event, (.pull_requests[0].number // ""), (.head_sha // "")]|@tsv' "$ev")"
       if [ "$wf" = "$ci_wf" ] && [ "$concl" = failure ]; then
         if [ "$br" = main ]; then printf '%s\tCI failed on main\n' lead
         elif [ "$trig" = pull_request ] && [[ "$br" == claude/* ]]; then printf '%s\tCI failed on PR #%s (%s)\n' "$(pr_worker "$pr")" "${pr:-?}" "$br"; fi
@@ -389,7 +389,7 @@ no role marker"
   qo lead '' '{"items":[],"main":{"conclusion":"failure","updated_at":"2026-11-22T11:00:00Z"}}'  # under 2 h: workers try first
   qo pm '#597 (needs-work)' '{"items":[{"number":597,"labels":["needs-work","wake-pm"]}],"main":{"conclusion":"failure","updated_at":"2026-11-22T09:00:00Z"}}'
   # every printed handle must route back to its own role, so what agents copy is what wakes
-  while IFS=$'\t' read -r r h; do [ "$r" = owner ] && continue; [ "$(tags_of "$h please")" = "$r" ] && echo "ok: handle $h" || { echo "FAIL: handle $h does not route to $r"; fail=1; }; done < <(handles)
+  while IFS=$'\t' read -r r h; do [ "$r" = owner ] && continue; [ "$(tags_of "$h please")" = "$r" ] && echo "ok: handle $h" || { echo "FAIL: handle $h does not route to $r"; fail=1; }; done <<<"$(handles)"
   [ "$(handles | grep -c .)" = 7 ] && handles | grep -qx $'lead\t@acme-org/atlas-lead' && echo "ok: handles list" || { echo "FAIL: handles list"; handles; fail=1; }
   [ "$(role_of 'acme-old-lead[bot]')" = lead ] && echo "ok: role of an old login" || { echo "FAIL: role of an old login"; fail=1; }
   [ "$fail" = 0 ] && echo "route selftest: OK"; return "$fail"
