@@ -168,7 +168,9 @@ shim_text() { # <real gh> <checkout root>...
   local real="$1" pat="" r; shift
   for r in "$@"; do pat="${pat:+$pat|}$(printf '%q' "$r")/*"; done
   # shellcheck disable=SC2016  # the shim expands these at run time
-  printf '#!/usr/bin/env bash\ncase "$(pwd -P)/" in %s) t=$(AGENT_ID_DIR=%q bash %q token 2>/dev/null) && export GH_TOKEN="$t" NO_PROXY="${NO_PROXY:+$NO_PROXY,}api.github.com,github.com" no_proxy="${no_proxy:+$no_proxy,}api.github.com,github.com" ;; esac\nexec %q "$@"\n' \
+  # A crew script (crew-env.sh exports CREW_CONFIG) acts as the app from any directory: a worker that claimed its lock
+  # from its home directory posted 6 LOCK comments as the owner (2026-11-30). No token there: fail, never the owner.
+  printf '#!/usr/bin/env bash\napp=; case "$(pwd -P)/" in %s) app=1 ;; esac; [ -n "${CREW_CONFIG:-}" ] && app=1\nif [ -n "$app" ]; then t=$(AGENT_ID_DIR=%q bash %q token 2>/dev/null) || { echo "gh shim: no app token, refusing to act as the owner" >&2; exit 1; }\n  export GH_TOKEN="$t" NO_PROXY="${NO_PROXY:+$NO_PROXY,}api.github.com,github.com" no_proxy="${no_proxy:+$no_proxy,}api.github.com,github.com"; fi\nexec %q "$@"\n' \
     "$pat" "$state" "$self" "$real"
 }
 whoami() { # [role]: secret-free: never prints the token
@@ -237,7 +239,11 @@ selftest() {
   shim_text "$d/realgh" "$(cd "$d/repo" && pwd -P)" "$(cd "$d/repo2" && pwd -P)" >"$d/gh"; chmod +x "$d/gh"
   [ "$(cd "$d/repo/sub" && GH_TOKEN='' "$d/gh")" = tok ] || { echo "selftest: shim inside checkout"; exit 1; }
   [ "$(cd "$d/repo2" && GH_TOKEN='' "$d/gh")" = tok ] || { echo "selftest: shim inside second checkout"; exit 1; }
-  [ "$(cd "$d/other" && GH_TOKEN='' "$d/gh")" = none ] || { echo "selftest: shim outside checkouts"; exit 1; }
+  [ "$(cd "$d/other" && GH_TOKEN='' CREW_CONFIG='' "$d/gh")" = none ] || { echo "selftest: shim outside checkouts"; exit 1; }
+  [ "$(cd "$d/other" && GH_TOKEN='' "$d/gh")" = tok ] || { echo "selftest: shim for a crew script outside checkouts"; exit 1; }
+  rm -f "$state/token"; mv "$state/persona" "$state/persona.off"
+  if (cd "$d/repo" && GH_TOKEN='' "$d/gh" >/dev/null 2>&1); then echo "selftest: shim fell back to the owner without a token"; exit 1; fi
+  mv "$state/persona.off" "$state/persona"
   echo "agent-identity selftest: OK"
 }
 
