@@ -358,7 +358,7 @@ jobs:
           [ "$res" = PASS ] && [ -n "$CENTRAL" ] && echo "proof=merge-review-pass-${R//\//-}-$N-$SHA" >>"$GITHUB_OUTPUT"
           bash .crew/harness/scripts/review-record.sh "$res" "$RUNNER_TEMP/sum.md"
       - if: steps.verdict.outputs.proof != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.verdict.outputs.proof }}
           path: ${{ runner.temp }}/sum.md
