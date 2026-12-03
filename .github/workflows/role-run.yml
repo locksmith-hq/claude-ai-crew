@@ -108,7 +108,10 @@ jobs:
         run: |
           git init -q "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$GITHUB_WORKSPACE" -c user.name=crew -c user.email=crew@users.noreply.github.com commit -q --allow-empty -m "workspace root"
+          # Local-only commit, never pushed. Still use an id-prefixed noreply address: a login-style
+          # `<login>@users.noreply.github.com` credits the real GitHub user <login> if such a commit is ever pushed.
+          git -C "$GITHUB_WORKSPACE" -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q --allow-empty -m "workspace root"
       - uses: anthropics/claude-code-action@v1
         env:
           CREW_HARNESS_DIR: ${{ github.workspace }}/harness
