@@ -137,21 +137,21 @@ jobs:
             jq -r '"SHA=\(.head.sha)\nHEAD_REF=\(.head.ref)\nAUTHOR=\(.user.login)\nBASE=\(.base.ref)"' <<<"$pr" >>"$GITHUB_ENV"
           else echo SKIP=1 >>"$GITHUB_ENV"; fi
       - if: env.SKIP != '1'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.R }}
           token: ${{ steps.crewtok.outputs.token || github.token }}
           ref: ${{ env.SHA }}
           fetch-depth: 0
       - if: env.SKIP != '1'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.plan_repo }}
           token: ${{ steps.crewtok.outputs.token || secrets.CREW_REPO_TOKEN || github.token }}
           path: .crew/plan
           fetch-depth: 0
       - if: env.SKIP != '1'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.harness_repo }}
           ref: ${{ inputs.harness_ref }}
@@ -437,7 +437,7 @@ jobs:
       id-token: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
       - uses: anthropics/claude-code-action@v1
